@@ -1,5 +1,7 @@
 ﻿
 
+using Unity.Hierarchy;
+using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
@@ -7,6 +9,13 @@ using UnityEngine.UI;
 [RequireComponent(typeof(Rigidbody))]
 public class FirstPersonController : MonoBehaviour
 {
+    [System.Serializable]
+    public enum PlayerState
+    {
+        Normal,Hurt,Dead
+    };
+    public PlayerState currentState = PlayerState.Normal;
+
     private Rigidbody rb;
 
     [Header("Camera")]
@@ -22,7 +31,10 @@ public class FirstPersonController : MonoBehaviour
     public float crouchSpeed = 2.5f;
     public float jumpForce = 5f;
     public float maxVelocityChange = 10f;
-    
+
+    [Header("HealthSettings")]
+    [SerializeField] private float health = 3f;
+    [SerializeField]private HurtFlash hurtFlash;
 
     [Header("Crouch Settings")]
     public bool holdToCrouch = true;
@@ -47,7 +59,7 @@ public class FirstPersonController : MonoBehaviour
     private bool isGrounded;
 
     private float xRotation = 0f;
-
+    private bool onHurt = false;
     private void Awake()
     {
         rb = GetComponent<Rigidbody>();
@@ -65,6 +77,9 @@ public class FirstPersonController : MonoBehaviour
     {
         HandleLook();
         HandleHeadbob();
+        Hurting();
+        if (Input.GetKeyDown(KeyCode.H)) TakeDamage();
+        if(Input.GetKeyDown(KeyCode.J) && currentState!=PlayerState.Dead) Heal(1f);
     }
 
     private void FixedUpdate()
@@ -126,6 +141,8 @@ public class FirstPersonController : MonoBehaviour
         if (isCrouching) targetSpeed = crouchSpeed;
         if (isSprinting && !isCrouching) targetSpeed = sprintSpeed;
 
+        if(onHurt) targetSpeed = targetSpeed * 0.5f;
+
         Vector3 targetVelocity = moveDir * targetSpeed;
         Vector3 velocity = rb.linearVelocity;
         Vector3 velocityChange = targetVelocity - velocity;
@@ -149,7 +166,8 @@ public class FirstPersonController : MonoBehaviour
     private void CheckGround() 
     { 
         Vector3 origin = new Vector3(transform.position.x, transform.position.y - (transform.localScale.y * .5f), transform.position.z); 
-        Vector3 direction = transform.TransformDirection(Vector3.down); float distance = .75f; 
+        Vector3 direction = transform.TransformDirection(Vector3.down); 
+        float distance = .75f; 
         if (Physics.Raycast(origin, direction, out RaycastHit hit, distance)) 
         { 
             Debug.DrawRay(origin, direction * distance, Color.red); isGrounded = true;
@@ -159,6 +177,73 @@ public class FirstPersonController : MonoBehaviour
             isGrounded = false;
         }
     }
+    #endregion
+
+    #region HurtSystem
+    private void GetHurt() // will be called when the player takes damage
+    {
+
+        if(hurtFlash != null)
+        {
+            hurtFlash.OnFlash();
+        }
+
+
+        if(currentState == PlayerState.Hurt) return;
+        isCrouching = false;
+        onHurt = true;
+        currentState = PlayerState.Hurt;
+
+    }
+    
+    
+    private void Hurting() // will be called every frame while in hurt state
+    {
+        if(currentState != PlayerState.Hurt) return;
+        // damage will decrease over time logic can be added here
+        if(health<=0)
+        {
+            Die();
+        }
+    }
+    private void Heal(float healAmt) // will be called to heal the player
+    {
+        if(health >=4f) return;
+        health += healAmt;
+        if (health > 3f)
+        {
+            FullyRecovered();
+        }
+    }
+   
+    private void FullyRecovered() // will be called when health is fully recovered
+    {
+        if (currentState != PlayerState.Hurt) return;
+        onHurt = false;
+        currentState = PlayerState.Normal;
+        health = 4f;
+        hurtFlash.OffFlash();
+    }
+    public void TakeDamage(float damage = 1f) // called from external sources to damage the player
+    {
+        if (currentState == PlayerState.Dead) return;
+        health -= damage;
+        GetHurt();
+        if (health <= 0)
+        {
+            Die();
+        }
+    }
+    private void Die() // final death logic
+    {
+        if (currentState == PlayerState.Dead) return;
+        currentState = PlayerState.Dead;
+        hurtFlash.OnDie();
+        // Additional death logic can be added here
+    }
+   
+    
+
     #endregion
 
     #region Look Logic
@@ -180,6 +265,7 @@ public class FirstPersonController : MonoBehaviour
     #region Crouch Logic
     private void StartCrouch()
     {
+        if(onHurt) return;
         transform.localScale = new Vector3(originalScale.x, crouchHeight, originalScale.z);
         isCrouching = true;
     }
